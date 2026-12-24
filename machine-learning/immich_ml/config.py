@@ -73,11 +73,11 @@ class Settings(BaseSettings):
     ann_fp16_turbo: bool = False
     ann_tuning_level: int = 2
     rknn: bool = True
-    rknn_threads: int = 1
+    rknn_threads: int | None = None
     preload: PreloadModelData | None = None
     max_batch_size: MaxBatchSize = MaxBatchSize()
     model_organization: ModelOrganization = ModelOrganization.APP
-    model_revision: str = "main"
+    model_revision: str = "v2"
 
     @property
     def legacy_models(self) -> bool:
@@ -136,7 +136,7 @@ class CustomRichHandler(RichHandler):
 
     # hack to exclude certain modules from rich tracebacks
     def emit(self, record: logging.LogRecord) -> None:
-        if record.exc_info is not None:
+        if record.exc_info:
             tb = record.exc_info[2]
             while tb is not None:
                 if any(excluded in tb.tb_frame.f_code.co_filename for excluded in self.excluded):

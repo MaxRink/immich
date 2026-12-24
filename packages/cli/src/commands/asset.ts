@@ -56,7 +56,6 @@ class UploadFile extends File {
     super([], basename(filepath));
   }
 
-  // @ts-expect-error size is already a property on the new File interface
   get size() {
     return this._size;
   }
@@ -199,7 +198,7 @@ export const checkForDuplicates = async (files: string[], { concurrency, skipHas
         format: '{message} | {bar} | {percentage}% | ETA: {eta_formatted} | {value}/{total}',
         formatValue: (v: number, options, type) => {
           // Don't format percentage
-          return type === 'percentage' ? v.toString() : byteSize(v).toString();
+          return type === 'percentage' ? String(v) : byteSize(v).toString();
         },
         etaBuffer: 100, // Increase samples for ETA calculation
       },

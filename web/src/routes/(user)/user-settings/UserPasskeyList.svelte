@@ -1,39 +1,18 @@
 <script lang="ts">
-  import OnEvents from '$lib/components/OnEvents.svelte';
-  import TableButton from '$lib/components/TableButton.svelte';
-  import { dateFormats } from '$lib/constants';
-  import { getPasskeyActions, getPasskeysActions } from '$lib/services/passkey.service';
-  import { locale } from '$lib/stores/preferences.store';
-  import { type PasskeyResponseDto } from '@immich/sdk';
-  import { Button, Table, TableBody, TableCell, TableHeader, TableHeading, TableRow } from '@immich/ui';
+  import { dateFormats } from '#lib/constants.ts';
+  import { createPreloadedQuery } from '#lib/queries/client.ts';
+  import { searchPasskeysQuery } from '#lib/queries/passkey.query.ts';
+  import { getPasskeyActions, getPasskeysActions } from '#lib/services/passkey.service.ts';
+  import { locale } from '#lib/stores/preferences.store.ts';
+  import { ActionButton, Button, Table, TableBody, TableCell, TableHeader, TableHeading, TableRow } from '@immich/ui';
   import { t } from 'svelte-i18n';
   import { fade } from 'svelte/transition';
 
-  type Props = {
-    passkeys: PasskeyResponseDto[];
-  };
-
-  let { passkeys = $bindable() }: Props = $props();
-
-  const onPasskeyCreate = (passkey: PasskeyResponseDto) => {
-    passkeys = [passkey, ...passkeys];
-  };
-
-  const onPasskeyUpdate = (update: PasskeyResponseDto) => {
-    const index = passkeys.findIndex((passkey) => passkey.id === update.id);
-    if (index !== -1) {
-      passkeys[index] = update;
-    }
-  };
-
-  const onPasskeyDelete = ({ id }: PasskeyResponseDto) => {
-    passkeys = passkeys.filter((passkey) => passkey.id !== id);
-  };
+  const query = createPreloadedQuery(searchPasskeysQuery);
+  const passkeys = $derived(query.data);
 
   const { Create } = $derived(getPasskeysActions($t));
 </script>
-
-<OnEvents {onPasskeyCreate} {onPasskeyUpdate} {onPasskeyDelete} />
 
 <section class="my-4">
   <div class="flex flex-col gap-2 sm:ms-8" in:fade={{ duration: 500 }}>
@@ -59,7 +38,7 @@
 
         <TableBody>
           {#each passkeys as passkey (passkey.id)}
-            {@const { Update, Delete } = getPasskeyActions($t, passkey)}
+            {const { Update, Delete } = $derived(getPasskeyActions($t, passkey))}
             <TableRow>
               <TableCell>{passkey.name ?? $t('passkeys', { values: { count: 1 } })}</TableCell>
               <TableCell>{new Date(passkey.createdAt).toLocaleDateString($locale, dateFormats.settings)}</TableCell>
@@ -69,8 +48,8 @@
                   : $t('never')}
               </TableCell>
               <TableCell class="flex flex-row flex-wrap justify-center gap-x-2 gap-y-1">
-                <TableButton action={Update} size="small" />
-                <TableButton action={Delete} size="small" />
+                <ActionButton action={Update} variant="filled" color="primary" size="small" />
+                <ActionButton action={Delete} variant="filled" color="primary" size="small" />
               </TableCell>
             </TableRow>
           {/each}

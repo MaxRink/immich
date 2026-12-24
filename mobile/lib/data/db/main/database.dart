@@ -122,7 +122,7 @@ class Drift extends $Drift {
   @override
   Future<void> close() async {
     await super.close();
-    _updatePool?.close();
+    await _updatePool?.close();
   }
 
   Future<void> reset() async {
@@ -160,7 +160,7 @@ class Drift extends $Drift {
   }
 
   @override
-  int get schemaVersion => 35;
+  int get schemaVersion => 39;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -379,6 +379,18 @@ class Drift extends $Drift {
                 await m.addColumn(v35.localAssetEntity, v35.localAssetEntity.groupDate);
                 await m.createIndex(v35.idxRemoteAssetGroup);
                 await m.createIndex(v35.idxLocalAssetGroup);
+              },
+              from35To36: (m, v36) async {
+                await m.addColumn(v36.localAssetEntity, v36.localAssetEntity.unsupported);
+              },
+              from36To37: (m, v37) async {
+                await m.addColumn(v37.remoteAlbumEntity, v37.remoteAlbumEntity.isPinned);
+              },
+              from37To38: (m, v38) async {
+                await m.createIndex(v38.idxRemoteAlbumThumbnailAssetId);
+              },
+              from38To39: (m, v39) async {
+                await m.addColumn(v39.localAssetEntity, v39.localAssetEntity.size);
               },
             ),
           );

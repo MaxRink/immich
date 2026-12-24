@@ -52,7 +52,7 @@ test.describe('Registration', () => {
     // create user
     await page.goto('/admin/user-management');
     await expect(page).toHaveTitle(/User Management/);
-    await page.getByRole('button', { name: 'Create user' }).click();
+    await page.getByRole('link', { name: 'Create user' }).click();
     await page.getByLabel('Email').fill('user@immich.cloud');
     await page.getByLabel('Password', { exact: true }).fill('password');
     await page.getByLabel('Confirm Password').fill('password');
@@ -71,6 +71,7 @@ test.describe('Registration', () => {
     // change password
     await expect(page.getByRole('heading')).toHaveText('Change Password');
     await expect(page).toHaveURL('/auth/change-password');
+    await page.getByLabel('Password', { exact: true }).fill('password');
     await page.getByLabel('New Password').fill('new-password');
     await page.getByLabel('Confirm Password').fill('new-password');
     await page.getByRole('button', { name: 'Change password' }).click();

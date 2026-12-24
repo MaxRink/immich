@@ -30,6 +30,7 @@ type TimeZoneTest = {
 
 let defaultDatabase: Kysely<DB>;
 
+// eslint-disable-next-line unicorn/no-unnecessary-parameters
 const setup = (db?: Kysely<DB>, { realStorage = false } = {}) => {
   const { sut, ctx } = newMediumService(MetadataService, {
     database: db || defaultDatabase,
@@ -104,6 +105,30 @@ describe(MetadataService.name, () => {
           .select(['rating', 'dateTimeOriginal'])
           .executeTakeFirstOrThrow(),
       ).resolves.toEqual({ rating: 5, dateTimeOriginal: new Date('2024-07-11T10:32:52.000Z') });
+    });
+  });
+
+  describe('rejected rating', () => {
+    it('should keep a rejected rating through a sidecar write and metadata refresh', async () => {
+      await using tempDir = await mkdtempDisposable(join(tmpdir(), 'immich-sidecar-'));
+      const { sut, ctx } = setup(undefined, { realStorage: true });
+      const originalPath = join(tempDir.path, 'photo.png');
+      await writeFile(originalPath, newRandomImage());
+      const { user } = await ctx.newUser();
+      const { asset } = await ctx.newAsset({ originalPath, ownerId: user.id });
+      await ctx.newExif({ assetId: asset.id, description: '', rating: -1, lockedProperties: ['rating'] });
+      ctx.getMock(EventRepository).emit.mockResolvedValue();
+
+      await sut.handleSidecarWrite({ id: asset.id });
+      await sut.handleMetadataExtraction({ id: asset.id });
+
+      await expect(
+        ctx.database
+          .selectFrom('asset_exif')
+          .where('assetId', '=', asset.id)
+          .select(['rating', 'lockedProperties'])
+          .executeTakeFirstOrThrow(),
+      ).resolves.toEqual({ rating: -1, lockedProperties: null });
     });
   });
 

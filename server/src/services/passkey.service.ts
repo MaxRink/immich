@@ -1,14 +1,13 @@
 import { BadRequestException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
-import aaguids from 'aaguids';
-import { DateTime, Duration } from 'luxon';
-import { IncomingHttpHeaders } from 'node:http';
 import type {
   AuthenticationResponseJSON,
   RegistrationResponseJSON,
   VerifiedAuthenticationResponse,
   VerifiedRegistrationResponse,
 } from '@simplewebauthn/server';
-import type { LoginDetails } from 'src/services/auth.service.js';
+import aaguids from 'aaguids';
+import { DateTime, Duration } from 'luxon';
+import { IncomingHttpHeaders } from 'node:http';
 import { OnJob } from 'src/decorators.js';
 import { AuthDto, LoginResponseDto } from 'src/dtos/auth.dto.js';
 import { SystemConfig } from 'src/dtos/config.dto.js';
@@ -23,24 +22,14 @@ import {
   mapPasskey,
 } from 'src/dtos/passkey.dto.js';
 import { AuthChallengeType, JobName, JobStatus, Permission, QueueName } from 'src/enum.js';
+import { Resource } from 'src/resource-paths.js';
+import type { LoginDetails } from 'src/services/auth.service.js';
 import { BaseService } from 'src/services/base.service.js';
 import { findOrFail } from 'src/utils/misc.js';
 
 const RP_NAME = 'Immich';
 
 const CHALLENGE_TTL = Duration.fromObject({ minutes: 5 });
-
-const MOBILE_RP_ID = 'my.immich.app';
-
-// keep in sync with https://my.immich.app/.well-known/assetlinks.json
-const ANDROID_CERTIFICATE_FINGERPRINTS = [
-  '86:C5:C4:55:DF:AF:49:85:92:3A:8F:35:AD:B3:1D:0C:9E:0B:95:7D:7F:94:C2:D2:AF:6A:24:38:AA:96:00:20',
-  '5A:22:C1:83:47:54:05:F5:49:C4:EB:9F:B2:6C:2E:93:A3:EF:9C:57:66:15:0A:7A:F3:8C:8D:3F:E5:15:CC:D6',
-];
-
-const ANDROID_ORIGINS = ANDROID_CERTIFICATE_FINGERPRINTS.map(
-  (fingerprint) => `android:apk-key-hash:${Buffer.from(fingerprint.replaceAll(':', ''), 'hex').toString('base64url')}`,
-);
 
 @Injectable()
 export class PasskeyService extends BaseService {
@@ -126,6 +115,7 @@ export class PasskeyService extends BaseService {
       backedUp: credentialBackedUp,
       deviceType: credentialDeviceType,
     });
+    this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.passkeys()] });
 
     return mapPasskey(passkey);
   }
@@ -223,12 +213,14 @@ export class PasskeyService extends BaseService {
   async update(auth: AuthDto, id: string, dto: PasskeyUpdateDto): Promise<PasskeyResponseDto> {
     await this.requireAccess({ auth, permission: Permission.PasskeyUpdate, ids: [id] });
     const passkey = await this.passkeyRepository.update(id, { name: dto.name });
+    this.resourceRepository.send({ userIds: [auth.user.id], changed: [Resource.passkey({ id })] });
     return mapPasskey(passkey);
   }
 
   async delete(auth: AuthDto, id: string): Promise<void> {
     await this.requireAccess({ auth, permission: Permission.PasskeyDelete, ids: [id] });
     await this.passkeyRepository.delete(id);
+    this.resourceRepository.send({ userIds: [auth.user.id], deleted: [Resource.passkey({ id })] });
   }
 
   private requireSession(auth: AuthDto) {
@@ -269,11 +261,10 @@ export class PasskeyService extends BaseService {
   private getRelyingParty(
     config: SystemConfig['passkey'],
     headers: IncomingHttpHeaders,
-  ): { origin: string | string[]; rpId: string } {
+  ): { origin: string; rpId: string } {
     const origin = headers.origin;
-    // no origin implies a mobile app
     if (!origin) {
-      return { origin: ANDROID_ORIGINS, rpId: MOBILE_RP_ID };
+      throw new BadRequestException('Origin header is missing');
     }
 
     let hostname: string;

@@ -1,6 +1,8 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:drift/drift.dart';
+import 'package:immich_mobile/constants/constants.dart';
 import 'package:immich_mobile/data/db/main/database.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.dart';
 import 'package:immich_mobile/data/db/main/table/local/album.drift.dart';
@@ -136,6 +138,10 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
     });
   }
 
+  Future<void> resetSync() {
+    return _db.localAlbumEntity.update().write(LocalAlbumEntityCompanion(updatedAt: .new(kLocalAlbumNeverSynced)));
+  }
+
   Future<void> updateAll(Iterable<LocalAlbum> albums) {
     return _db.transaction(() async {
       await _db.localAlbumEntity.update().write(const LocalAlbumEntityCompanion(marker_: Value(true)));
@@ -217,6 +223,12 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
       await _deleteAssets(deletes);
 
       await _upsertAssets(updates);
+      // A changed asset may have a new file type, so let backup check it again
+      for (final slice in updates.map((asset) => asset.id).slices(kDriftMaxChunk)) {
+        await _db.managers.localAssetEntity
+            .filter((row) => row.id.isIn(slice) & row.unsupported.equals(true))
+            .update((o) => o(unsupported: const Value(false)));
+      }
       // Drop every existing album link for each changed asset before re-adding the
       // ones the native side reports. A moved asset only reports its new album here,
       // so leaving the old link around makes the per-album delete sweep wipe the
@@ -331,6 +343,19 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
       return Future.value();
     }
 
+    await _db.batch((batch) async {
+      for (final asset in localAssets) {
+        batch.update(
+          _db.localAssetEntity,
+          LocalAssetEntityCompanion.custom(
+            checksum: const Constant(null),
+            previousChecksum: coalesce([_db.localAssetEntity.previousChecksum, _db.localAssetEntity.checksum]),
+          ),
+          where: (row) => row.id.equals(asset.id) & _fileChanged(row, asset),
+        );
+      }
+    });
+
     return _db.batch((batch) async {
       for (final asset in localAssets) {
         final companion = LocalAssetEntityCompanion.insert(
@@ -342,27 +367,41 @@ class LocalAlbumRepository extends DatabaseAccessor<Drift> with $LocalAlbumRepos
           height: Value(asset.height),
           durationMs: Value(asset.durationMs),
           id: asset.id,
-          checksum: const Value(null),
           orientation: Value(asset.orientation),
           isFavorite: Value(asset.isFavorite),
           playbackStyle: Value(asset.playbackStyle),
           groupDate: Value(timelineGroupDate(asset.createdAt.toLocal())),
+          size: Value(asset.size),
         );
         batch.insert<$LocalAssetEntityTable, LocalAssetEntityData>(
           _db.localAssetEntity,
-          companion,
-          onConflict: DoUpdate(
-            // SET reads the existing row, so this keeps the checksum being cleared
-            (_) => RawValuesInsertable({
-              ...companion.toColumns(true),
-              'previous_checksum': coalesce([_db.localAssetEntity.previousChecksum, _db.localAssetEntity.checksum]),
-            }),
-            where: (old) => old.updatedAt.isNotValue(asset.updatedAt),
-          ),
+          companion.copyWith(checksum: const Value(null)),
+          onConflict: DoUpdate((_) => companion),
         );
       }
     });
   }
+
+  Expression<bool> _fileChanged($LocalAssetEntityTable row, LocalAsset asset) {
+    final changed =
+        row.updatedAt.isNotValue(asset.updatedAt) |
+        row.width.isNotExp(Variable(asset.width)) |
+        row.height.isNotExp(Variable(asset.height));
+    final size = asset.size;
+    if (size == null) {
+      return changed;
+    }
+    return changed |
+        (row.size.isNotNull() & row.size.isNotValue(size)) |
+        (row.size.isNull() & _notVerifiedByServer(row, size));
+  }
+
+  Expression<bool> _notVerifiedByServer($LocalAssetEntityTable row, int size) => notExistsQuery(
+    _db.remoteAssetEntity.selectOnly()
+      ..addColumns([_db.remoteAssetEntity.id])
+      ..join([innerJoin(_db.remoteExifEntity, _db.remoteExifEntity.assetId.equalsExp(_db.remoteAssetEntity.id))])
+      ..where(_db.remoteAssetEntity.checksum.equalsExp(row.checksum) & _db.remoteExifEntity.fileSize.equals(size)),
+  );
 
   Future<void> _removeAssets(String albumId, Iterable<String> assetIds) async {
     if (assetIds.isEmpty) {
